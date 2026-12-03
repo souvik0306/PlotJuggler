@@ -3,7 +3,6 @@
 #include "color_map.h"
 #include <QApplication>
 #include <QDebug>
-#include <QFileDialog>
 #include <QMessageBox>
 #include <QProgressDialog>
 #include <QProcess>
@@ -71,7 +70,7 @@ int main(int argc, char** argv)
   QStringList args{"driver", "--enabled_plugins", "libDataLoadULog;libDataLoadROS;libDataLoadCSV;libParserROS1",
       "--plugin_folders", qEnvironmentVariable("PJ_SESSION_TEST_PLUGINS",
           root + "/build-3.9-baseline/devel/lib/plotjuggler;" + root + "/build-ros/devel/lib/plotjuggler_ros")};
-  if (mode == "explicit" || mode == "explicit-layout")
+  if (mode == "explicit-layout")
     args << "--layout" << root + "/evidence/manual-baseline.xml";
   if (mode == "explicit-data") args << "--datafile" << root + "/fixtures/sample.ulg";
   if (mode == "start-empty") args << "--start-empty";
@@ -309,7 +308,7 @@ int main(int argc, char** argv)
     CHECK(!window.saveLastSession());
     window.close();
     CHECK(bytes(session) == before);
-  } else if (mode == "explicit" || mode == "explicit-layout" || mode == "explicit-data") {
+  } else if (mode == "explicit-layout" || mode == "explicit-data") {
     CHECK(window._loaded_datafiles_history.size() == 1);
     CHECK(window._loaded_datafiles_history.front().prefix.isEmpty());
     CHECK(!window._mapped_plot_data.numeric.count("twice"));

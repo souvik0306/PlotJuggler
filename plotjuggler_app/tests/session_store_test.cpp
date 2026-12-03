@@ -4,7 +4,6 @@
 #include <QFileInfo>
 #include <QTemporaryDir>
 #include <QTest>
-#include <QProcess>
 
 class SessionStoreTest : public QObject
 {

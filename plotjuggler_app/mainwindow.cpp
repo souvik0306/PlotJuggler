@@ -59,9 +59,6 @@
 #include "cheatsheet/cheatsheet_dialog.h"
 #include "colormap_editor.h"
 
-#ifdef COMPILED_WITH_CATKIN
-
-#endif
 #ifdef COMPILED_WITH_AMENT
 #include <ament_index_cpp/get_package_prefix.hpp>
 #endif
@@ -2014,13 +2011,6 @@ QDomElement MainWindow::savePluginState(QDomDocument& doc, bool local_only)
     AddPlugins(_state_publisher);
   }
 
-  if (!local_only) for (auto& it : _state_publisher)
-  {
-    const auto& state_publisher = it.second;
-    QDomElement plugin_elem = state_publisher->xmlSaveState(doc);
-    plugin_elem.setAttribute("status", state_publisher->enabled() ? "active" : "idle");
-  }
-
   return list_plugins;
 }
 
@@ -3238,8 +3228,6 @@ QDomDocument MainWindow::layoutDocument(const QString& directory_path, bool data
   QDomDocument doc = xmlSaveState();
   QSettings settings;
   QDomElement root = doc.namedItem("root").toElement();
-
-  root.appendChild(doc.createComment(" - - - - - - - - - - - - - - "));
 
   root.appendChild(doc.createComment(" - - - - - - - - - - - - - - "));
 
