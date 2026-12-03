@@ -560,9 +560,14 @@ void MainWindow::loadAllPlugins(QStringList command_line_plugin_folders)
     }
 #endif
 #ifdef COMPILED_WITH_AMENT
-    auto ros2_path = QString::fromStdString(ament_index_cpp::get_package_prefix("plotjugg"
-                                                                                "ler_"
-                                                                                "ros"));
+#ifdef PJ_AMENT_INDEX_USES_FILESYSTEM
+    std::filesystem::path package_prefix;
+    ament_index_cpp::get_package_prefix("plotjuggler_ros", package_prefix);
+    auto ros2_path = QString::fromStdString(package_prefix.string());
+#else
+    auto ros2_path =
+        QString::fromStdString(ament_index_cpp::get_package_prefix("plotjuggler_ros"));
+#endif
     ros2_path += "/lib/plotjuggler_ros";
     loaded += initializePlugins(ros2_path);
 #endif

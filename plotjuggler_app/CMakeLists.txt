@@ -134,6 +134,11 @@ if(COMPILING_WITH_CATKIN)
 
 elseif(COMPILING_WITH_AMENT)
 
+    # ament_index_cpp 1.13 added the filesystem API; 1.14.1 removed the old overload.
+    if(ament_index_cpp_VERSION VERSION_GREATER_EQUAL "1.13.0")
+        target_compile_definitions(plotjuggler PRIVATE PJ_AMENT_INDEX_USES_FILESYSTEM)
+    endif()
+
     target_link_libraries(plotjuggler
         ament_index_cpp::ament_index_cpp
         rclcpp::rclcpp)
