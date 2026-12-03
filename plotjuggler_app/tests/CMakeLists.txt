@@ -8,3 +8,8 @@ add_executable(session_store_test session_store_test.cpp)
 target_include_directories(session_store_test PRIVATE ..)
 target_link_libraries(session_store_test Qt5::Core Qt5::Xml Qt5::Test)
 add_test(NAME session_store COMMAND session_store_test)
+add_executable(sol_optional_reference_test sol_optional_reference_test.cpp)
+set_target_properties(sol_optional_reference_test PROPERTIES AUTOMOC OFF)
+target_include_directories(sol_optional_reference_test PRIVATE
+  ../../3rdparty ../../3rdparty/lua-5.4.3/src)
+add_test(NAME sol_optional_reference COMMAND sol_optional_reference_test)

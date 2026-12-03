@@ -37,6 +37,11 @@ Its hosted runners use Ubuntu 22.04 and 24.04; the Noetic industrial_ci job
 retains Ubuntu 20.04 coverage inside its ROS container. The bundled
 backward-cpp dependency declares a CMake 3.5 policy baseline so it can also
 configure under CMake 4 without CI-specific compatibility flags.
+The macOS workflow also runs CTest. Alongside the storage tests,
+`sol_optional_reference_test` checks that the bundled Lua binding's optional
+references bind, rebind and return the original object, including const and
+noncopyable objects. This catches the missing `construct()` call rejected by
+newer Clang versions.
 
 ## Application integration tests
 

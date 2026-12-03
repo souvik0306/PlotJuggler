@@ -37,5 +37,6 @@ jobs:
       - name: Build Plotjuggler
         shell: bash
         run: |
-          cmake -S . -B build -DCMAKE_INSTALL_PREFIX=install
+          cmake -S . -B build -DCMAKE_INSTALL_PREFIX=install -DPJ_BUILD_SESSION_TESTS=ON
           cmake --build build --target install
+          (cd build && ctest --output-on-failure)
