@@ -39,6 +39,7 @@ jobs:
         shell: pwsh
         run: |
           # Bundled backward-cpp still declares CMake 3.0 policies.
-          cmake -S . -B build -A x64 -T host=x64 -DCMAKE_INSTALL_PREFIX=install -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+          # Qt 5.15.2 needs stdext iterators removed from the VS 2026 v145 toolset.
+          cmake -S . -B build -A x64 -T v143,host=x64 -DCMAKE_INSTALL_PREFIX=install -DCMAKE_POLICY_VERSION_MINIMUM=3.5
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build build --target install
