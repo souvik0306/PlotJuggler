@@ -10,6 +10,9 @@ jobs:
           # Rolling on Resolute is published to ros2-testing before main.
           - {ROS_DISTRO: rolling, ROS_REPO: testing}
     runs-on: ubuntu-latest
+    env:
+      # Forward the legacy dependency policy floor into colcon's CMake invocation.
+      TARGET_CMAKE_ARGS: -DCMAKE_POLICY_VERSION_MINIMUM=3.5
     steps:
       - uses: actions/checkout@v3
       - uses: 'ros-industrial/industrial_ci@master'

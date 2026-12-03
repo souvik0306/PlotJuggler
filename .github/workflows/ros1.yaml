@@ -9,6 +9,8 @@ jobs:
         env:
           - {ROS_DISTRO: noetic, ROS_REPO: main}
     runs-on: ubuntu-latest
+    env:
+      TARGET_CMAKE_ARGS: -DCMAKE_POLICY_VERSION_MINIMUM=3.5
     steps:
       - uses: actions/checkout@v3
       - uses: 'ros-industrial/industrial_ci@master'

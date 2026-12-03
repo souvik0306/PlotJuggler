@@ -32,6 +32,12 @@ For older CTest versions, run `ctest --output-on-failure` inside the build
 directory. Alternatively configure the application with
 `-DPJ_BUILD_SESSION_TESTS=ON` and run its registered tests.
 
+The Ubuntu CI workflow enables this option and runs CTest after building.
+Its hosted runners use Ubuntu 22.04 and 24.04; the Noetic industrial_ci job
+retains Ubuntu 20.04 coverage inside its ROS container. ROS workflows pass
+`TARGET_CMAKE_ARGS=-DCMAKE_POLICY_VERSION_MINIMUM=3.5` so CMake 4 can configure
+the bundled backward-cpp dependency, matching the native CI builds.
+
 ## Application integration tests
 
 The driver links the application's actual object files, with private access
