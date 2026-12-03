@@ -34,9 +34,9 @@ directory. Alternatively configure the application with
 
 The Ubuntu CI workflow enables this option and runs CTest after building.
 Its hosted runners use Ubuntu 22.04 and 24.04; the Noetic industrial_ci job
-retains Ubuntu 20.04 coverage inside its ROS container. ROS workflows pass
-`TARGET_CMAKE_ARGS=-DCMAKE_POLICY_VERSION_MINIMUM=3.5` so CMake 4 can configure
-the bundled backward-cpp dependency, matching the native CI builds.
+retains Ubuntu 20.04 coverage inside its ROS container. The bundled
+backward-cpp dependency declares a CMake 3.5 policy baseline so it can also
+configure under CMake 4 without CI-specific compatibility flags.
 
 ## Application integration tests
 

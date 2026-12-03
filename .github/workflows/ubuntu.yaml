@@ -32,6 +32,6 @@ jobs:
 
       - name: Build Plotjuggler
         run: |
-            cmake -S . -B build -DCMAKE_INSTALL_PREFIX=install -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DPJ_BUILD_SESSION_TESTS=ON
+            cmake -S . -B build -DCMAKE_INSTALL_PREFIX=install -DPJ_BUILD_SESSION_TESTS=ON
             cmake --build build --target install
             (cd build && ctest --output-on-failure)

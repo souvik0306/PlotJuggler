@@ -37,6 +37,5 @@ jobs:
       - name: Build Plotjuggler
         shell: bash
         run: |
-          # Bundled backward-cpp still declares CMake 3.0 policies.
-          cmake -S . -B build -DCMAKE_INSTALL_PREFIX=install -DCMAKE_POLICY_VERSION_MINIMUM=3.5
+          cmake -S . -B build -DCMAKE_INSTALL_PREFIX=install
           cmake --build build --target install
