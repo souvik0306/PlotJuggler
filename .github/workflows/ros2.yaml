@@ -13,6 +13,5 @@ jobs:
     steps:
       - uses: actions/checkout@v3
       - uses: 'ros-industrial/industrial_ci@master'
-        env: ${{matrix.env}}
         with:
-            package-name: plotjuggler
+          config: ${{ toJSON(matrix.env) }}
