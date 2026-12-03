@@ -10,32 +10,34 @@ jobs:
       fail-fast: false
       matrix:
         windows-version:
-          - 'windows-2019'
-          - 'windows-latest'
+          - 'windows-2022'
+          - 'windows-2025'
     env:
       CXXFLAGS: /MP
 
     steps:
       - name: Sync repository
-        uses: actions/checkout@v2
+        uses: actions/checkout@v6
 
-      - name: Cache Qt
-        id: cache-qt
-        uses: actions/cache@v4
+      - name: Set up Python
+        uses: actions/setup-python@v6
         with:
-          path: '${{ github.workspace }}/qt_installation/'
-          key: ${{ runner.os }}-QtCache
+          python-version: '3.14'
+          token: ${{ github.token }}
 
       - name: Install Qt
-        uses: jurplel/install-qt-action@v2.13.0
+        uses: jurplel/install-qt-action@v4
         with:
           version: '5.15.2'
           arch: 'win64_msvc2019_64'
           dir: '${{ github.workspace }}/qt_installation/'
-          cached: ${{ steps.cache-qt.outputs.cache-hit }}
+          setup-python: false
+          cache: true
+          cache-key-prefix: '${{ runner.os }}-${{ runner.arch }}-qt5'
 
       - name: Build Plotjuggler
         shell: pwsh
-        run: >
-          cmake -Ax64 -T host=x64 -B build -DCMAKE_INSTALL_PREFIX=install PlotJuggler;
+        run: |
+          cmake -S . -B build -A x64 -T host=x64 -DCMAKE_INSTALL_PREFIX=install
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build build --target install

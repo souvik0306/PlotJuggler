@@ -10,29 +10,32 @@ jobs:
       fail-fast: false
       matrix:
         macos-version:
-          - 'macos-latest'
+          # Qt 5.15.2 provides Intel binaries, not native Apple Silicon binaries.
+          - 'macos-15-intel'
 
     steps:
       - name: Sync repository
-        uses: actions/checkout@v2
+        uses: actions/checkout@v6
 
-      - name: Cache Qt
-        id: cache-qt
-        uses: actions/cache@v4
+      - name: Set up Python
+        uses: actions/setup-python@v6
         with:
-          path: '${{ github.workspace }}/qt_installation/'
-          key: ${{ runner.os }}-QtCache
+          python-version: '3.14'
+          token: ${{ github.token }}
 
       - name: Install Qt
-        uses: jurplel/install-qt-action@v2.13.0
+        uses: jurplel/install-qt-action@v4
         with:
           version: '5.15.2'
           host: 'mac'
+          arch: 'clang_64'
           dir: '${{ github.workspace }}/qt_installation/'
-          cached: ${{ steps.cache-qt.outputs.cache-hit }}
+          setup-python: false
+          cache: true
+          cache-key-prefix: '${{ runner.os }}-${{ runner.arch }}-qt5'
 
       - name: Build Plotjuggler
-        shell: pwsh
-        run: >
-          cmake -B build -DCMAKE_INSTALL_PREFIX=install PlotJuggler;
+        shell: bash
+        run: |
+          cmake -S . -B build -DCMAKE_INSTALL_PREFIX=install
           cmake --build build --target install
