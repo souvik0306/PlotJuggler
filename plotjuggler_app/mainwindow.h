@@ -8,6 +8,7 @@
 #define MAINWINDOW_H
 
 #include <set>
+#include "session_store.h"
 #include <deque>
 #include <functional>
 
@@ -44,7 +45,7 @@ public:
 
   ~MainWindow();
 
-  bool loadLayoutFromFile(QString filename);
+  bool loadLayoutFromFile(QString filename, bool load_datafiles = true);
   bool loadDataFromFiles(QStringList filenames);
   std::unordered_set<std::string> loadDataFromFile(const FileLoadInfo& info);
 
@@ -114,6 +115,19 @@ private:
   QShortcut _fullscreen_shortcut;
   QShortcut _streaming_shortcut;
   QShortcut _playback_shotcut;
+
+  QDomDocument layoutDocument(const QString& directory, bool data_sources,
+                              bool scripts, bool automatic = false);
+  void initializeSession(const QCommandLineParser& parser);
+  bool saveLastSession();
+  bool restoreLastSession();
+  std::unique_ptr<SessionStore> _session_store;
+  QTimer* _session_timer = nullptr;
+  bool _session_busy = false;
+  bool _restoring_session = false;
+  bool _session_saving_allowed = false;
+  bool _session_last_file_ok = false;
+  std::map<std::pair<QString, QString>, std::unordered_set<std::string>> _session_file_series;
 
   bool _minimized;
 
@@ -201,7 +215,7 @@ private:
   void closeEvent(QCloseEvent* event);
 
   void loadPluginState(const QDomElement& root);
-  QDomElement savePluginState(QDomDocument& doc);
+  QDomElement savePluginState(QDomDocument& doc, bool local_only = false);
 
   std::tuple<double, double, int> calculateVisibleRangeX();
 

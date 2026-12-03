@@ -251,6 +251,8 @@ int main(int argc, char* argv[])
   parser.setApplicationDescription("PlotJuggler: the time series visualization"
                                    " tool that you deserve ");
   parser.addVersionOption();
+  parser.addOption(QCommandLineOption("start-empty", "Skip session recovery and allow a new session."));
+  parser.addOption(QCommandLineOption("clear-session", "Clear the recovery snapshot and skip recovery."));
   parser.addHelpOption();
 
   QCommandLineOption nosplash_option(QStringList() << "n"

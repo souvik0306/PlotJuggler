@@ -8,6 +8,8 @@
 #include <stdio.h>
 
 #include <QApplication>
+#include <QSaveFile>
+#include <QScopedValueRollback>
 #include <QActionGroup>
 #include <QCheckBox>
 #include <QCommandLineParser>
@@ -279,7 +281,7 @@ MainWindow::MainWindow(const QCommandLineParser& commandline_parser, QWidget* pa
   }
   if (commandline_parser.isSet("layout"))
   {
-    loadLayoutFromFile(commandline_parser.value("layout"));
+    loadLayoutFromFile(commandline_parser.value("layout"), !file_loaded);
   }
 
   restoreGeometry(settings.value("MainWindow.geometry").toByteArray());
@@ -386,6 +388,7 @@ MainWindow::MainWindow(const QCommandLineParser& commandline_parser, QWidget* pa
       settings.setValue("MainWindow.previousStreamingPlugin", _default_streamer);
     }
   }
+  initializeSession(commandline_parser);
 }
 
 MainWindow::~MainWindow()
@@ -1164,7 +1167,7 @@ bool MainWindow::xmlLoadState(QDomDocument state_document)
        tw = tw.nextSiblingElement("tabbed_widget"))
   {
     TabbedPlotWidget* tabwidget = TabbedPlotWidget::instance(tw.attribute("name"));
-    tabwidget->xmlLoadState(tw);
+    if (!tabwidget || !tabwidget->xmlLoadState(tw)) return false;
   }
 
   QDomElement relative_time = root.firstChildElement("use_relative_time_offset");
@@ -1190,6 +1193,16 @@ void MainWindow::onDeleteMultipleCurves(const std::vector<std::string>& curve_na
     prev_size = to_be_deleted.size();
     for (auto& [trans_name, transform] : _transform_functions)
     {
+      // Custom functions resolve sources by name; their dataSources() vector
+      // is empty. Retire them too when their recorded input is removed.
+      if (auto custom = std::dynamic_pointer_cast<CustomFunction>(transform))
+      {
+        const auto& snippet = custom->snippet();
+        if (to_be_deleted.count(snippet.linked_source.toStdString()))
+          to_be_deleted.insert(trans_name);
+        for (const auto& source : snippet.additional_sources)
+          if (to_be_deleted.count(source.toStdString())) to_be_deleted.insert(trans_name);
+      }
       for (const auto& source : transform->dataSources())
       {
         if (to_be_deleted.count(source->plotName()) > 0)
@@ -1205,6 +1218,7 @@ void MainWindow::onDeleteMultipleCurves(const std::vector<std::string>& curve_na
     emit dataSourceRemoved(curve_name);
     _curvelist_widget->removeCurve(curve_name);
     _mapped_plot_data.erase(curve_name);
+    for (auto& entry : _session_file_series) entry.second.erase(curve_name);
     _transform_functions.erase(curve_name);
   }
   updateTimeOffset();
@@ -1301,6 +1315,8 @@ void MainWindow::deleteAllData()
   _transform_functions.clear();
   _curvelist_widget->clear();
   _loaded_datafiles_history.clear();
+  _loaded_datafiles_previous.clear();
+  _session_file_series.clear();
   _undo_states.clear();
   _redo_states.clear();
 
@@ -1371,6 +1387,7 @@ bool MainWindow::isStreamingActive() const
 
 bool MainWindow::loadDataFromFiles(QStringList filenames)
 {
+  QScopedValueRollback<bool> busy(_session_busy, true);
   filenames.sort();
   std::map<QString, QString> filename_prefix;
 
@@ -1455,6 +1472,8 @@ bool MainWindow::loadDataFromFiles(QStringList filenames)
 
 std::unordered_set<std::string> MainWindow::loadDataFromFile(const FileLoadInfo& info)
 {
+  QScopedValueRollback<bool> busy(_session_busy, true);
+  _session_last_file_ok = false;
   ui->buttonPlay->setChecked(false);
 
   const QString extension = QFileInfo(info.filename).suffix().toLower();
@@ -1481,7 +1500,14 @@ std::unordered_set<std::string> MainWindow::loadDataFromFile(const FileLoadInfo&
   DataLoaderPtr dataloader;
   std::unordered_set<std::string> added_names;
 
-  if (compatible_loaders.size() == 1)
+  if (_restoring_session)
+  {
+    const QString saved_id = info.plugin_config.firstChildElement("plugin").attribute("ID");
+    for (auto it : compatible_loaders)
+      if (it->first == saved_id) dataloader = it->second;
+    if (!dataloader) return {};
+  }
+  else if (compatible_loaders.size() == 1)
   {
     dataloader = compatible_loaders.front()->second;
   }
@@ -1545,8 +1571,21 @@ std::unordered_set<std::string> MainWindow::loadDataFromFile(const FileLoadInfo&
         AddPrefixToPlotData(info.prefix.toStdString(), mapped_data.strings);
 
         added_names = mapped_data.getAllNames();
+        // A replacing import transfers ownership of overlapping signals.
+        for (auto& entry : _session_file_series)
+          for (const auto& name : added_names) entry.second.erase(name);
+        auto& session_series = _session_file_series[{QFileInfo(info.filename).absoluteFilePath(), info.prefix}];
+        session_series.clear();
+        // Raw-message caches are not visible file contents: deleting all of a
+        // bag's signals must retire its reference even if a parser keeps a cache.
+        for (const auto& entry : mapped_data.numeric) session_series.insert(entry.first);
+        for (const auto& entry : mapped_data.strings) session_series.insert(entry.first);
+        for (const auto& entry : mapped_data.scatter_xy) session_series.insert(entry.first);
         importPlotDataMap(mapped_data, true);
+        _session_last_file_ok = true;
 
+        new_info.filename = QFileInfo(new_info.filename).absoluteFilePath();
+        new_info.plugin_config.clear();
         QDomElement plugin_elem = dataloader->xmlSaveState(new_info.plugin_config);
         new_info.plugin_config.appendChild(plugin_elem);
         _loaded_datafiles_previous.push_back(new_info);
@@ -1930,15 +1969,15 @@ void MainWindow::loadPluginState(const QDomElement& root)
     {
       _data_loader[plugin_name]->xmlLoadState(plugin_elem);
     }
-    if (_data_streamer.find(plugin_name) != _data_streamer.end())
+    if (!_restoring_session && _data_streamer.find(plugin_name) != _data_streamer.end())
     {
       _data_streamer[plugin_name]->xmlLoadState(plugin_elem);
     }
-    if (_toolboxes.find(plugin_name) != _toolboxes.end())
+    if (!_restoring_session && _toolboxes.find(plugin_name) != _toolboxes.end())
     {
       _toolboxes[plugin_name]->xmlLoadState(plugin_elem);
     }
-    if (_state_publisher.find(plugin_name) != _state_publisher.end())
+    if (!_restoring_session && _state_publisher.find(plugin_name) != _state_publisher.end())
     {
       StatePublisherPtr publisher = _state_publisher[plugin_name];
       publisher->xmlLoadState(plugin_elem);
@@ -1951,7 +1990,7 @@ void MainWindow::loadPluginState(const QDomElement& root)
   }
 }
 
-QDomElement MainWindow::savePluginState(QDomDocument& doc)
+QDomElement MainWindow::savePluginState(QDomDocument& doc, bool local_only)
 {
   QDomElement list_plugins = doc.createElement("Plugins");
 
@@ -1964,11 +2003,14 @@ QDomElement MainWindow::savePluginState(QDomDocument& doc)
   };
 
   AddPlugins(_data_loader);
-  AddPlugins(_data_streamer);
-  AddPlugins(_toolboxes);
-  AddPlugins(_state_publisher);
+  if (!local_only)
+  {
+    AddPlugins(_data_streamer);
+    AddPlugins(_toolboxes);
+    AddPlugins(_state_publisher);
+  }
 
-  for (auto& it : _state_publisher)
+  if (!local_only) for (auto& it : _state_publisher)
   {
     const auto& state_publisher = it.second;
     QDomElement plugin_elem = state_publisher->xmlSaveState(doc);
@@ -2034,8 +2076,9 @@ std::tuple<double, double, int> MainWindow::calculateVisibleRangeX()
   return std::tuple<double, double, int>(min_time, max_time, max_steps);
 }
 
-bool MainWindow::loadLayoutFromFile(QString filename)
+bool MainWindow::loadLayoutFromFile(QString filename, bool load_datafiles)
 {
+  QScopedValueRollback<bool> busy(_session_busy, true);
   QSettings settings;
 
   QFile file(filename);
@@ -2064,13 +2107,17 @@ bool MainWindow::loadLayoutFromFile(QString filename)
   // refresh plugins
   QDomElement root = domDocument.namedItem("root").toElement();
 
+  if (root.isNull()) return false;
   loadPluginState(root);
   //-------------------------------------------------
   QDomElement previously_loaded_datafile = root.firstChildElement("previouslyLoaded_"
                                                                   "Datafiles");
 
   QDomElement datafile_elem = previously_loaded_datafile.firstChildElement("fileInfo");
-  while (!datafile_elem.isNull())
+  const bool loading_files = load_datafiles && !datafile_elem.isNull();
+  QStringList loaded_filenames;
+  if (loading_files) _loaded_datafiles_previous.clear();
+  while (load_datafiles && !datafile_elem.isNull())
   {
     QString datafile_path = datafile_elem.attribute("filename");
     if (QDir(datafile_path).isRelative())
@@ -2088,11 +2135,19 @@ bool MainWindow::loadLayoutFromFile(QString filename)
     info.plugin_config.appendChild(info.plugin_config.importNode(plugin_elem, true));
 
     loadDataFromFile(info);
+    if (_session_last_file_ok) loaded_filenames.push_back(info.filename);
+    if (_restoring_session && (!_session_last_file_ok ||
+        _session_file_series[{info.filename, info.prefix}].empty())) return false;
     datafile_elem = datafile_elem.nextSiblingElement("fileInfo");
+  }
+  if (loading_files)
+  {
+    ui->buttonReloadData->setEnabled(!_loaded_datafiles_previous.empty());
+    if (!loaded_filenames.empty()) updateRecentDataMenu(loaded_filenames);
   }
 
   QDomElement previous_streamer = root.firstChildElement("previouslyLoaded_Streamer");
-  if (!previous_streamer.isNull())
+  if (!_restoring_session && !previous_streamer.isNull())
   {
     QString streamer_name = previous_streamer.attribute("name");
 
@@ -2135,7 +2190,7 @@ bool MainWindow::loadLayoutFromFile(QString filename)
   // autostart_publishers
   QDomElement plugins = root.firstChildElement("Plugins");
 
-  if (!plugins.isNull() && _autostart_publishers)
+  if (!_restoring_session && !plugins.isNull() && _autostart_publishers)
   {
     for (QDomElement plugin_elem = plugins.firstChildElement();
          plugin_elem.isNull() == false; plugin_elem = plugin_elem.nextSiblingElement())
@@ -2198,6 +2253,7 @@ bool MainWindow::loadLayoutFromFile(QString filename)
       }
       catch (std::runtime_error& err)
       {
+        if (_restoring_session) return false;
         QMessageBox::warning(this, tr("Exception"),
                              tr("Failed to load customMathEquation [%1] \n\n %2\n")
                                  .arg(snippet.alias_name)
@@ -2215,7 +2271,10 @@ bool MainWindow::loadLayoutFromFile(QString filename)
          colormap.isNull() == false; colormap = colormap.nextSiblingElement("colorMap"))
     {
       QString name = colormap.attribute("name");
-      ColorMapLibrary()[name]->setScrip(colormap.text());
+      auto map = std::make_shared<ColorMap>();
+      auto result = map->setScrip(colormap.text());
+      if (!result.valid() && _restoring_session) return false;
+      if (result.valid()) ColorMapLibrary()[name] = map;
     }
   }
 
@@ -2253,7 +2312,7 @@ bool MainWindow::loadLayoutFromFile(QString filename)
       msgBox.addButton(QMessageBox::Yes);
       msgBox.setDefaultButton(QMessageBox::Yes);
 
-      if (msgBox.exec() == QMessageBox::Yes)
+      if (_restoring_session || msgBox.exec() == QMessageBox::Yes)
       {
         for (const auto& snippet_it : snippets_layout)
         {
@@ -2269,9 +2328,22 @@ bool MainWindow::loadLayoutFromFile(QString filename)
 
   ///--------------------------------------------------
 
-  xmlLoadState(domDocument);
+  if (_restoring_session)
+  {
+    const auto available = _mapped_plot_data.getAllNames();
+    const auto curves = root.elementsByTagName("curve");
+    for (int i = 0; i < curves.size(); i++)
+    {
+      const auto curve = curves.at(i).toElement();
+      const QStringList attributes = curve.hasAttribute("curve_x") ?
+          QStringList{"curve_x", "curve_y"} : QStringList{"name"};
+      for (const auto& attribute : attributes)
+        if (available.count(curve.attribute(attribute).toStdString()) == 0) return false;
+    }
+  }
+  if (!xmlLoadState(domDocument)) return false;
 
-  linkedZoomOut();
+  if (!_restoring_session) linkedZoomOut();
 
   _undo_states.clear();
   _undo_states.push_back(domDocument);
@@ -2692,6 +2764,8 @@ void MainWindow::on_buttonTimeTracker_pressed()
 
 void MainWindow::closeEvent(QCloseEvent* event)
 {
+  if (_session_timer) _session_timer->stop();
+  saveLastSession();
   _replot_timer->stop();
   _publish_timer->stop();
 
@@ -2719,6 +2793,9 @@ void MainWindow::closeEvent(QCloseEvent* event)
   _data_streamer.clear();
   _state_publisher.clear();
   _toolboxes.clear();
+  // main.cpp does not delete the heap-allocated main window on exit. Release
+  // the lock on close even if this object's destructor never runs.
+  _session_store.reset();
 }
 
 void MainWindow::onAddCustomPlot(const std::string& plot_name)
@@ -3077,8 +3154,6 @@ void MainWindow::on_buttonLoadLayout_clicked()
 
 void MainWindow::on_buttonSaveLayout_clicked()
 {
-  QDomDocument doc = xmlSaveState();
-
   QSettings settings;
 
   QString directory_path =
@@ -3145,34 +3220,53 @@ void MainWindow::on_buttonSaveLayout_clicked()
   settings.setValue("MainWindow.saveLayoutDataSource", checkbox_datasource->isChecked());
   settings.setValue("MainWindow.saveLayoutSnippets", checkbox_snippets->isChecked());
 
+  auto doc = layoutDocument(directory_path, checkbox_datasource->isChecked(),
+                            checkbox_snippets->isChecked());
+  QSaveFile file(fileName);
+  const auto bytes = doc.toByteArray(2);
+  if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())
+    QMessageBox::warning(this, tr("Save layout"), tr("Could not save layout: %1").arg(file.errorString()));
+}
+
+QDomDocument MainWindow::layoutDocument(const QString& directory_path, bool data_sources,
+                                       bool scripts, bool automatic)
+{
+  QDomDocument doc = xmlSaveState();
+  QSettings settings;
   QDomElement root = doc.namedItem("root").toElement();
 
   root.appendChild(doc.createComment(" - - - - - - - - - - - - - - "));
 
   root.appendChild(doc.createComment(" - - - - - - - - - - - - - - "));
 
-  root.appendChild(savePluginState(doc));
+  root.appendChild(savePluginState(doc, automatic));
 
   root.appendChild(doc.createComment(" - - - - - - - - - - - - - - "));
 
-  if (checkbox_datasource->isChecked())
+  if (data_sources)
   {
     QDomElement loaded_list = doc.createElement("previouslyLoaded_Datafiles");
 
     for (const auto& loaded : _loaded_datafiles_history)
     {
-      QString loaded_datafile = QDir(directory_path).relativeFilePath(loaded.filename);
+      if (automatic)
+      {
+        auto it = _session_file_series.find({loaded.filename, loaded.prefix});
+        if (it == _session_file_series.end() || it->second.empty()) continue;
+      }
+      QString loaded_datafile = automatic ? QFileInfo(loaded.filename).absoluteFilePath() :
+          QDir(directory_path).relativeFilePath(loaded.filename);
 
       QDomElement file_elem = doc.createElement("fileInfo");
       file_elem.setAttribute("filename", loaded_datafile);
       file_elem.setAttribute("prefix", loaded.prefix);
 
-      file_elem.appendChild(loaded.plugin_config.firstChild());
+      file_elem.appendChild(doc.importNode(loaded.plugin_config.firstChild(), true));
       loaded_list.appendChild(file_elem);
     }
     root.appendChild(loaded_list);
 
-    if (_active_streamer_plugin)
+    if (!automatic && _active_streamer_plugin)
     {
       QDomElement loaded_streamer = doc.createElement("previouslyLoaded_Streamer");
       QString streamer_name = _active_streamer_plugin->name();
@@ -3182,7 +3276,7 @@ void MainWindow::on_buttonSaveLayout_clicked()
   }
   //-----------------------------------
   root.appendChild(doc.createComment(" - - - - - - - - - - - - - - "));
-  if (checkbox_snippets->isChecked())
+  if (scripts)
   {
     QDomElement custom_equations = doc.createElement("customMathEquations");
     for (const auto& custom_it : _transform_functions)
@@ -3208,15 +3302,11 @@ void MainWindow::on_buttonSaveLayout_clicked()
       colormap.appendChild(colormap_script);
       color_maps.appendChild(colormap);
     }
+    root.appendChild(color_maps);
   }
   root.appendChild(doc.createComment(" - - - - - - - - - - - - - - "));
   //------------------------------------
-  QFile file(fileName);
-  if (file.open(QIODevice::WriteOnly))
-  {
-    QTextStream stream(&file);
-    stream << doc.toString() << "\n";
-  }
+  return doc;
 }
 
 void MainWindow::onActionFullscreenTriggered()

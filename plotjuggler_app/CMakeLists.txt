@@ -56,6 +56,7 @@ SET( PLOtJUGGLER_SRC
     dummy_data.cpp
     main.cpp
     mainwindow.cpp
+    session.cpp
     messageparser_base.cpp
     menubar.cpp
     new_release_dialog.cpp

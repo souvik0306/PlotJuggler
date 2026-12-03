@@ -21,6 +21,12 @@ add_definitions(
 option(ENABLE_ASAN "Enable Address Sanitizer" OFF)
 option(BASE_AS_SHARED "Build the base library as a shared libary" OFF)
 option(BUILDING_WITH_CONAN "Using Conan for depenencies" OFF)
+option(PJ_BUILD_SESSION_TESTS "Build session recovery storage tests" OFF)
+
+if(PJ_BUILD_SESSION_TESTS)
+  enable_testing()
+  add_subdirectory(plotjuggler_app/tests)
+endif()
 
 IF (NOT WIN32 AND ENABLE_ASAN)
   set (CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fno-omit-frame-pointer -fsanitize=address")
