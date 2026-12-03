@@ -134,7 +134,9 @@ if(COMPILING_WITH_CATKIN)
 
 elseif(COMPILING_WITH_AMENT)
 
-    ament_target_dependencies(plotjuggler ament_index_cpp rclcpp)
+    target_link_libraries(plotjuggler
+        ament_index_cpp::ament_index_cpp
+        rclcpp::rclcpp)
 
     install(TARGETS plotjuggler
         DESTINATION lib/${PROJECT_NAME} )
